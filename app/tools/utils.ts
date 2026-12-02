@@ -1,5 +1,36 @@
 import type { KryptonTheme } from '../types'
 
+const assetPath = '/static/js/krypton-client/V4.0'
+
+export async function getAssetVersion(domain: string): Promise<string> {
+  const url = new URL(`${assetPath}/version.json`, domain)
+  const response = await fetch(url, { cache: 'no-store' })
+  if (!response.ok) {
+    throw new Error(
+      `Could not load asset manifest: ${url} (${response.status})`
+    )
+  }
+
+  const manifest: unknown = await response.json()
+  if (
+    typeof manifest !== 'object' ||
+    manifest === null ||
+    !('version' in manifest) ||
+    typeof manifest.version !== 'string' ||
+    !manifest.version.trim()
+  ) {
+    throw new Error(`Missing or invalid asset version in ${url}`)
+  }
+
+  return manifest.version
+}
+
+function versionedAssetUrl(domain: string, path: string, version: string) {
+  const url = new URL(`${assetPath}/${path}`, domain)
+  url.searchParams.set('version', version)
+  return url.href
+}
+
 export function setConfigValue<T, K extends keyof T>(
   config: T,
   key: K,
@@ -40,16 +71,11 @@ export function createClientScript(src: string): HTMLScriptElement {
 export function getThemeElements(
   domain: string,
   theme: KryptonTheme,
+  version: string,
   integrity?: { css: string; js: string }
 ) {
-  const css = new URL(
-    `/static/js/krypton-client/V4.0/ext/${theme}-reset.min.css`,
-    domain
-  ).toString()
-  const js = new URL(
-    `/static/js/krypton-client/V4.0/ext/${theme}.js`,
-    domain
-  ).toString()
+  const css = versionedAssetUrl(domain, `ext/${theme}-reset.min.css`, version)
+  const js = versionedAssetUrl(domain, `ext/${theme}.js`, version)
 
   const link = createStylesheetLink(css)
   const script = createThemeScript(js)
@@ -61,11 +87,16 @@ export function getThemeElements(
   return { link, script }
 }
 
-export function getClientScriptElement(domain: string, integrity?: string) {
-  const target = new URL(
-    '/static/js/krypton-client/V4.0/stable/kr-payment-form.min.js',
-    domain
-  ).toString()
+export function getClientScriptElement(
+  domain: string,
+  version: string,
+  integrity?: string
+) {
+  const target = versionedAssetUrl(
+    domain,
+    'stable/kr-payment-form.min.js',
+    version
+  )
   const script = createClientScript(target)
   if (integrity) setIntegrity(script, integrity)
   return script

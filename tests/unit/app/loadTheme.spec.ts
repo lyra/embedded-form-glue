@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { KryptonTheme } from '../../../app/types'
 import KryptonGlue from 'app'
+
+const domain = 'https://test.com'
+const version = '4.1.2+build'
 
 class FakeLink {
   id = ''
@@ -24,7 +26,6 @@ let appendedElements: Array<FakeLink | FakeScript>
 
 describe('KRGlue.loadTheme', () => {
   beforeEach(() => {
-    KryptonGlue.configure({ domain: null, formToken: null, publicKey: null })
     appendedElements = []
 
     vi.stubGlobal('HTMLLinkElement', FakeLink)
@@ -49,17 +50,15 @@ describe('KRGlue.loadTheme', () => {
   })
 
   it('loads and appends the selected theme assets', async () => {
-    KryptonGlue.configure({ domain: 'https://test.com' })
-
-    const loading = KryptonGlue.loadTheme('neon')
+    const loading = KryptonGlue.loadTheme(domain, 'neon', version)
     const link = appendedElements[0] as FakeLink
     const script = appendedElements[1] as FakeScript
 
     expect(link.href).toBe(
-      'https://test.com/static/js/krypton-client/V4.0/ext/neon-reset.min.css'
+      'https://test.com/static/js/krypton-client/V4.0/ext/neon-reset.min.css?version=4.1.2%2Bbuild'
     )
     expect(script.src).toBe(
-      'https://test.com/static/js/krypton-client/V4.0/ext/neon.js'
+      'https://test.com/static/js/krypton-client/V4.0/ext/neon.js?version=4.1.2%2Bbuild'
     )
     expect(appendedElements).toHaveLength(2)
 
@@ -68,32 +67,14 @@ describe('KRGlue.loadTheme', () => {
     await expect(loading).resolves.toBeUndefined()
   })
 
-  it('rejects when the domain has not been configured', async () => {
-    await expect(KryptonGlue.loadTheme('neon')).rejects.toThrow(
-      'domain is undefined'
-    )
-    expect(appendedElements).toHaveLength(0)
-  })
-
-  it('rejects an unsupported theme', async () => {
-    KryptonGlue.configure({ domain: 'https://test.com' })
-
-    await expect(
-      KryptonGlue.loadTheme('unsupported' as KryptonTheme)
-    ).rejects.toThrow('Invalid theme "unsupported"')
-    expect(appendedElements).toHaveLength(0)
-  })
-
   it('rejects when a theme asset fails to load', async () => {
-    KryptonGlue.configure({ domain: 'https://test.com' })
-
-    const loading = KryptonGlue.loadTheme('neon')
+    const loading = KryptonGlue.loadTheme(domain, 'neon', version)
     const link = appendedElements[0] as FakeLink
 
     link.onerror?.()
 
     await expect(loading).rejects.toThrow(
-      'Could not load asset: https://test.com/static/js/krypton-client/V4.0/ext/neon-reset.min.css'
+      'Could not load asset: https://test.com/static/js/krypton-client/V4.0/ext/neon-reset.min.css?version=4.1.2%2Bbuild'
     )
   })
 })

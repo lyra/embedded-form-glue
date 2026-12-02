@@ -40,15 +40,7 @@ declare class Glue {
      */
     private configure;
     /**
-     * Load the CSS and JavaScript assets for the selected theme from the configured domain.
-     * Resolves after both assets load, or rejects if the domain is missing or invalid, or an asset
-     * fails to load.
-     *
-     * @param theme - Theme whose assets should be loaded.
-     * @returns A promise that resolves when both assets have loaded.
-     *
-     * @example
-     *    await KRGlue.loadTheme('neon')
+     * Load the CSS and JavaScript assets for the selected theme.
      */
     private loadTheme;
     /**
@@ -59,12 +51,6 @@ declare class Glue {
      *
      * @param opts - Configuration values for this load.
      * @returns A promise that resolves with the `KR` instance.
-     *
-     * @example
-     *    const {KR} = await KRGlue.loadLibrary({
-     *      domain: 'https://domain.name',
-     *      publicKey: '12345678:publickey_abcdefghi...'
-     *    })
      */
     private loadLibrary;
     private loadKryptonClient;

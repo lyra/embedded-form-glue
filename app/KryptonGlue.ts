@@ -14,6 +14,7 @@ import {
   getIntegrityHash
 } from './tools/guards'
 import {
+  getAssetVersion,
   getClientScriptElement,
   getThemeElements,
   loadThemeElement,
@@ -87,8 +88,10 @@ class Glue {
       publicKey,
       formToken: this.configuration.formToken
     }
-    if (theme !== null) await this.loadTheme(theme, themeHashes)
-    return await this.loadLibrary(libraryOptions, clientHash)
+    const version = await getAssetVersion(domain)
+    if (theme !== null)
+      await this.loadTheme(domain, theme, version, themeHashes)
+    return await this.loadLibrary(version, libraryOptions, clientHash)
   }
 
   /**
@@ -119,27 +122,15 @@ class Glue {
   }
 
   /**
-   * Load the CSS and JavaScript assets for the selected theme from the configured domain.
-   * Resolves after both assets load, or rejects if the domain is missing or invalid, or an asset
-   * fails to load.
-   *
-   * @param theme - Theme whose assets should be loaded.
-   * @returns A promise that resolves when both assets have loaded.
-   *
-   * @example
-   *    await KRGlue.loadTheme('neon')
+   * Load the CSS and JavaScript assets for the selected theme.
    */
   private async loadTheme(
+    domain: string,
     theme: KryptonTheme,
+    version: string,
     integrity?: { css: string; js: string }
   ): Promise<void> {
-    assertTheme(theme)
-
-    const { domain } = this.configuration
-    if (!domain) throw new Error('Could not load theme: domain is undefined')
-
-    assertDomain(domain)
-    const { link, script } = getThemeElements(domain, theme, integrity)
+    const { link, script } = getThemeElements(domain, theme, version, integrity)
     await Promise.all([loadThemeElement(link), loadThemeElement(script)])
   }
 
@@ -151,14 +142,9 @@ class Glue {
    *
    * @param opts - Configuration values for this load.
    * @returns A promise that resolves with the `KR` instance.
-   *
-   * @example
-   *    const {KR} = await KRGlue.loadLibrary({
-   *      domain: 'https://domain.name',
-   *      publicKey: '12345678:publickey_abcdefghi...'
-   *    })
    */
   private loadLibrary(
+    version: string,
     opts: KryptonGlueLoadLibraryParameter = {},
     integrity?: string
   ): Promise<{ KR: KR }> {
@@ -189,7 +175,13 @@ class Glue {
       if (this.clientLoad) return this.clientLoad.ready
 
       assertDomain(domain)
-      return this.loadKryptonClient({ domain, publicKey, formToken, integrity })
+      return this.loadKryptonClient({
+        domain,
+        publicKey,
+        formToken,
+        version,
+        integrity
+      })
     } catch (e) {
       return Promise.reject(e)
     }
@@ -199,11 +191,16 @@ class Glue {
     domain: string
     publicKey: string
     formToken: string | null
+    version: string
     integrity?: string
   }): Promise<{ KR: KR }> {
-    const { domain, publicKey, formToken, integrity } = opts
-    const script = getClientScriptElement(domain, integrity)
-    const existingScript = document.querySelector(`script[src="${script.src}"]`)
+    const { domain, publicKey, formToken, version, integrity } = opts
+    const script = getClientScriptElement(domain, version, integrity)
+    const unversioned = new URL(script.src)
+    unversioned.search = ''
+    const existingScript = document.querySelector(
+      `script[src="${script.src}"], script[src="${unversioned.href}"]`
+    )
     const kryptonWindow = window as KryptonWindow
     if (integrity && (existingScript || kryptonWindow.KR)) {
       throw new Error('Cannot verify a pre-existing payment form SDK with SRI')
