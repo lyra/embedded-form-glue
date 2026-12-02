@@ -80,7 +80,7 @@ test.describe(`Sample embedded examples`, () => {
 
     await page.evaluate(async () => {
       await KRGlue.load({
-        domain: 'https://kjs-develop.lyra-labs.fr',
+        domain: 'https://static.lyra.com',
         publicKey:
           '33148340:testpublickey_l83P7WpRK2hoUIcWyFVQsd4Omsz0XbCKYtNKeGbpX6CvS',
         theme: null

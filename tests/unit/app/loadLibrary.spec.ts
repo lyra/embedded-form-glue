@@ -1,7 +1,27 @@
+/// <reference path="../../../index.d.ts" />
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import KryptonGlue from 'app'
+import KryptonGlue from '../../../app'
+import type {
+  KryptonGlueConfiguration,
+  KryptonGlueLoadLibraryParameter
+} from '../../../app/types'
+
+type GlueInternals = {
+  configure: (opts: Partial<KryptonGlueConfiguration>) => void
+  loaded: boolean
+  loadedPublicKey: string | null
+  loadKryptonClient: () => Promise<{ KR: KR }>
+  loadLibrary: (
+    version: string,
+    opts?: KryptonGlueLoadLibraryParameter
+  ) => Promise<{ KR: KR }>
+}
+
 const pubkey = '69876357:testpublickey_DEMOPUBLICKEY95me92597fd28tGD4r5'
 const rotatedPubkey = '69876357:testpublickey_ANOTHERDEMO'
+const version = '4.1.2'
+const result = { KR: {} as KR }
 const testCases = [
   {
     params: {
@@ -97,21 +117,18 @@ const testCases = [
 ]
 
 describe('KRGlue.loadLibrary', () => {
-  let KRGlue
+  const KRGlue = KryptonGlue as unknown as GlueInternals
+
   beforeEach(() => {
-    KRGlue = KryptonGlue
     KRGlue.configure({
       domain: null,
       formToken: null,
-      publicKey: null,
-      theme: null
+      publicKey: null
     })
     KRGlue.loaded = false
     KRGlue.loadedPublicKey = null
-    KRGlue.loadKryptonClient = vi
-      .fn()
-      .mockResolvedValue({ KR: { mockedKRValue: true } })
-    vi.spyOn(console, 'error').mockImplementation(vi.fn())
+    vi.spyOn(KRGlue, 'loadKryptonClient').mockResolvedValue(result)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -124,14 +141,10 @@ describe('KRGlue.loadLibrary', () => {
       KRGlue.configure({ domain, publicKey: pubkey })
 
       if (valid) {
-        const res = await KryptonGlue.loadLibrary()
-        expect(res).toStrictEqual({
-          KR: { mockedKRValue: true }
-        })
+        const res = await KRGlue.loadLibrary(version)
+        expect(res).toBe(result)
       } else {
-        await expect(
-          Promise.resolve().then(() => KryptonGlue.loadLibrary())
-        ).rejects.toThrowError()
+        await expect(KRGlue.loadLibrary(version)).rejects.toThrowError()
       }
     })
   })
@@ -139,12 +152,8 @@ describe('KRGlue.loadLibrary', () => {
   it('accepts the same valid public key repeatedly', async () => {
     KRGlue.configure({ domain: 'https://test.com', publicKey: pubkey })
 
-    await expect(KRGlue.loadLibrary()).resolves.toStrictEqual({
-      KR: { mockedKRValue: true }
-    })
-    await expect(KRGlue.loadLibrary()).resolves.toStrictEqual({
-      KR: { mockedKRValue: true }
-    })
+    await expect(KRGlue.loadLibrary(version)).resolves.toBe(result)
+    await expect(KRGlue.loadLibrary(version)).resolves.toBe(result)
   })
 
   it('updates the public key for an already loaded SDK', async () => {
@@ -155,7 +164,7 @@ describe('KRGlue.loadLibrary', () => {
     KRGlue.loadedPublicKey = pubkey
 
     KRGlue.configure({ publicKey: rotatedPubkey })
-    await KRGlue.loadLibrary()
+    await KRGlue.loadLibrary(version)
 
     expect(setFormConfig).toHaveBeenCalledWith({ publicKey: rotatedPubkey })
     expect(KRGlue.loadedPublicKey).toBe(rotatedPubkey)
@@ -169,7 +178,7 @@ describe('KRGlue.loadLibrary', () => {
     KRGlue.loadedPublicKey = pubkey
 
     KRGlue.configure({ publicKey: rotatedPubkey })
-    await expect(KRGlue.loadLibrary()).rejects.toThrow('update failed')
+    await expect(KRGlue.loadLibrary(version)).rejects.toThrow('update failed')
     expect(KRGlue.loadedPublicKey).toBe(pubkey)
   })
 
@@ -181,7 +190,7 @@ describe('KRGlue.loadLibrary', () => {
     KRGlue.loadedPublicKey = pubkey
 
     KRGlue.configure({ publicKey: 'INVALID_PUBLIC_KEY' })
-    await expect(KRGlue.loadLibrary()).rejects.toThrow(
+    await expect(KRGlue.loadLibrary(version)).rejects.toThrow(
       /is not a valid public key$/
     )
     expect(setFormConfig).not.toHaveBeenCalled()

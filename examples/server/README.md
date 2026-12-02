@@ -7,6 +7,34 @@ the payment form.
 
 You need to install [node.js LTS version](https://nodejs.org/en/).
 
+## Subresource Integrity (SRI)
+
+In [index.js](./index.js), replace `~~CHANGE_ME_ENDPOINT~~` in `assetDomain` with
+the HTTPS origin that serves your payment form JavaScript and CSS, not the REST API
+endpoint. The example's `GET /integrity` route fetches
+`/static/js/krypton-client/V4.0/version.json` from that origin on the server and
+returns `{ domain, integrity }`.
+
+```js
+import KRGlue from '@lyracom/embedded-form-glue'
+
+const response = await fetch('http://localhost:3000/integrity')
+if (!response.ok) throw new Error(`Could not retrieve integrity: ${response.status}`)
+const { domain, integrity } = await response.json()
+
+const { KR } = await KRGlue.load({
+  domain,
+  publicKey, // Your shop's public key
+  sri: true,
+  integrity
+})
+```
+
+This example skips theme loading so only the payment SDK hash is needed. To load
+`classic` or `neon`, use an endpoint whose manifest also publishes both hashes
+for that theme. See the [Glue SRI documentation](../../README.md#subresource-integrity-sri)
+for the required keys.
+
 ## Payment hash verification
 
 Payment hash must be validated on the server side to prevent the exposure of your

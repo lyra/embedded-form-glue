@@ -1,4 +1,4 @@
-import type { Maybe, KryptonTheme } from '../types'
+import type { Maybe, KryptonIntegrity, KryptonTheme } from '../types'
 
 export function assertPublicKey(
   publicKey: Maybe<string>
@@ -49,4 +49,20 @@ export function assertTheme(
   if (theme !== 'classic' && theme !== 'neon') {
     throw new TypeError(`Invalid theme "${theme}"`)
   }
+}
+
+export function getIntegrityHash(
+  integrity: KryptonIntegrity | undefined,
+  asset: keyof KryptonIntegrity
+): string {
+  const hash = integrity?.[asset]
+  if (
+    typeof hash !== 'string' ||
+    !/^(?:sha256-[A-Za-z0-9+/]{43}=?|sha384-[A-Za-z0-9+/]{64}|sha512-[A-Za-z0-9+/]{86}(?:==)?)$/.test(
+      hash
+    )
+  ) {
+    throw new TypeError(`Missing or invalid SRI hash for ${asset}`)
+  }
+  return hash
 }
