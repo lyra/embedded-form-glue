@@ -13,6 +13,7 @@ const options = {
   publicKey: '69876357:testpublickey_DEMOPUBLICKEY95me92597fd28tGD4r5'
 }
 const result = { KR: {} as KR }
+const sdkHash = `sha384-${'A'.repeat(64)}`
 
 type GlueInternals = {
   configuration: KryptonGlueConfiguration
@@ -44,14 +45,14 @@ describe('KRGlue.load', () => {
       ...options,
       formToken: 'FORM-TOKEN'
     })
-    expect(glue.loadTheme).toHaveBeenCalledWith('neon')
-    expect(glue.loadLibrary).toHaveBeenCalledWith(loadOptions)
+    expect(glue.loadTheme).toHaveBeenCalledWith('neon', undefined)
+    expect(glue.loadLibrary).toHaveBeenCalledWith(loadOptions, undefined)
   })
 
   it('loads the selected theme', async () => {
     await KryptonGlue.load({ ...options, theme: 'classic' })
 
-    expect(glue.loadTheme).toHaveBeenCalledWith('classic')
+    expect(glue.loadTheme).toHaveBeenCalledWith('classic', undefined)
     expect(glue.loadLibrary).toHaveBeenCalledOnce()
   })
 
@@ -59,10 +60,61 @@ describe('KRGlue.load', () => {
     await KryptonGlue.load({ ...options, theme: null })
 
     expect(glue.loadTheme).not.toHaveBeenCalled()
-    expect(glue.loadLibrary).toHaveBeenCalledWith({
+    expect(glue.loadLibrary).toHaveBeenCalledWith(
+      { ...options, formToken: null },
+      undefined
+    )
+  })
+
+  it('only requires the SDK hash when theme loading is disabled', async () => {
+    await expect(
+      KryptonGlue.load({
+        ...options,
+        theme: null,
+        sri: true,
+        integrity: { 'kr-payment-form.min.js': sdkHash }
+      })
+    ).resolves.toBe(result)
+
+    expect(glue.loadTheme).not.toHaveBeenCalled()
+    expect(glue.loadLibrary).toHaveBeenCalledWith(
+      { ...options, formToken: null },
+      sdkHash
+    )
+  })
+
+  it('rejects missing or malformed hashes before loading any assets', async () => {
+    await expect(KryptonGlue.load({ ...options, sri: true })).rejects.toThrow(
+      'Missing or invalid SRI hash for kr-payment-form.min.js'
+    )
+    await expect(
+      KryptonGlue.load({
+        ...options,
+        sri: true,
+        integrity: {
+          'kr-payment-form.min.js': sdkHash,
+          'neon-reset.min.css': sdkHash,
+          'neon.js': 'not-an-sri-hash'
+        }
+      })
+    ).rejects.toThrow('Missing or invalid SRI hash for neon.js')
+
+    expect(glue.loadTheme).not.toHaveBeenCalled()
+    expect(glue.loadLibrary).not.toHaveBeenCalled()
+  })
+
+  it('ignores the integrity object when SRI is disabled', async () => {
+    await KryptonGlue.load({
       ...options,
-      theme: null
+      sri: false,
+      integrity: { 'kr-payment-form.min.js': sdkHash }
     })
+
+    expect(glue.loadTheme).toHaveBeenCalledWith('neon', undefined)
+    expect(glue.loadLibrary).toHaveBeenCalledWith(
+      { ...options, formToken: null },
+      undefined
+    )
   })
 
   it('rejects invalid domain or public key before configuring or loading', async () => {

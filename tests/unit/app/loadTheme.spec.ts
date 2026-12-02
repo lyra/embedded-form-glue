@@ -9,6 +9,7 @@ class FakeLink {
   type = ''
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
+  remove = vi.fn()
 }
 
 class FakeScript {
@@ -91,6 +92,8 @@ describe('KRGlue.loadTheme', () => {
 
     link.onerror?.()
 
-    await expect(loading).rejects.toBeUndefined()
+    await expect(loading).rejects.toThrow(
+      'Could not load asset: https://test.com/static/js/krypton-client/V4.0/ext/neon-reset.min.css'
+    )
   })
 })

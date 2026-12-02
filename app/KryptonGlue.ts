@@ -7,11 +7,16 @@ import type {
   KryptonGlueConfigureParameter
 } from './types'
 import whenDefined from './tools/whenDefined'
-import { assertDomain, assertPublicKey, assertTheme } from './tools/guards'
 import {
-  forceAppendElement,
+  assertDomain,
+  assertPublicKey,
+  assertTheme,
+  getIntegrityHash
+} from './tools/guards'
+import {
   getClientScriptElement,
   getThemeElements,
+  loadThemeElement,
   onceLoaded,
   setConfigValue
 } from './tools/utils'
@@ -28,7 +33,11 @@ class Glue {
   }
 
   private loaded = false
-  private loading = false
+  private clientLoad?: {
+    origin: string
+    integrity?: string
+    ready: Promise<{ KR: KR }>
+  }
   private loadedPublicKey: string | null = null
 
   constructor() {
@@ -38,8 +47,8 @@ class Glue {
   }
 
   /**
-   * Set or update configuration used by subsequent glue calls. Omitted values remain unchanged;
-   * explicitly passing `null` clears a value.
+   * Load the payment form SDK and selected theme. Set `sri: true` and supply the
+   * asset hashes from the endpoint's `version.json` to verify these resources.
    *
    * @param opts - Configuration values to update.
    *
@@ -55,14 +64,31 @@ class Glue {
     assertDomain(opts.domain)
     assertPublicKey(opts.publicKey)
 
-    this.configure(opts)
+    const theme = opts.theme === null ? null : opts.theme ?? 'neon'
+    if (theme !== null) assertTheme(theme)
 
-    if (opts.theme !== null) {
-      const theme: KryptonTheme = opts.theme ?? 'neon'
-      assertTheme(theme)
-      await this.loadTheme(theme)
+    const clientHash =
+      opts.sri === true
+        ? getIntegrityHash(opts.integrity, 'kr-payment-form.min.js')
+        : undefined
+    const themeHashes =
+      opts.sri === true && theme !== null
+        ? {
+            css: getIntegrityHash(opts.integrity, `${theme}-reset.min.css`),
+            js: getIntegrityHash(opts.integrity, `${theme}.js`)
+          }
+        : undefined
+
+    const { domain, publicKey, formToken } = opts
+    this.configure({ domain, publicKey, formToken })
+
+    const libraryOptions = {
+      domain,
+      publicKey,
+      formToken: this.configuration.formToken
     }
-    return await this.loadLibrary(opts)
+    if (theme !== null) await this.loadTheme(theme, themeHashes)
+    return await this.loadLibrary(libraryOptions, clientHash)
   }
 
   /**
@@ -101,27 +127,20 @@ class Glue {
    * @returns A promise that resolves when both assets have loaded.
    *
    * @example
-   *    await KRGlue.loadTheme('material')
+   *    await KRGlue.loadTheme('neon')
    */
-  private loadTheme(theme: KryptonTheme): Promise<void> {
-    return new Promise((resolve, reject) => {
-      assertTheme(theme)
+  private async loadTheme(
+    theme: KryptonTheme,
+    integrity?: { css: string; js: string }
+  ): Promise<void> {
+    assertTheme(theme)
 
-      const { domain } = this.configuration
-      if (domain) {
-        assertDomain(domain)
-        const { link, script } = getThemeElements(domain, theme)
+    const { domain } = this.configuration
+    if (!domain) throw new Error('Could not load theme: domain is undefined')
 
-        Promise.all([onceLoaded(link), onceLoaded(script)])
-          .then(() => resolve())
-          .catch(e => reject(e))
-
-        forceAppendElement(link)
-        forceAppendElement(script)
-      } else {
-        reject(new Error(`Could not load theme: domain is undefined`))
-      }
-    })
+    assertDomain(domain)
+    const { link, script } = getThemeElements(domain, theme, integrity)
+    await Promise.all([loadThemeElement(link), loadThemeElement(script)])
   }
 
   /**
@@ -140,19 +159,37 @@ class Glue {
    *    })
    */
   private loadLibrary(
-    opts: KryptonGlueLoadLibraryParameter = {}
+    opts: KryptonGlueLoadLibraryParameter = {},
+    integrity?: string
   ): Promise<{ KR: KR }> {
-    const domain = this.configuration.domain
-    const publicKey = this.configuration.publicKey
-    const formToken = opts.formToken ?? this.configuration.formToken
+    const domain = opts.domain ?? this.configuration.domain
+    const publicKey = opts.publicKey ?? this.configuration.publicKey
+    const formToken =
+      opts.formToken === undefined
+        ? this.configuration.formToken
+        : opts.formToken
 
     try {
       assertPublicKey(publicKey)
 
+      if (integrity && this.clientLoad) {
+        assertDomain(domain)
+        const client = this.clientLoad
+        if (
+          client.origin !== new URL(domain).origin ||
+          client.integrity !== integrity
+        ) {
+          throw new Error(
+            'Payment form SDK was already requested without matching SRI'
+          )
+        }
+      }
+
       if (this.loaded) return this.getKrypton(publicKey, formToken)
+      if (this.clientLoad) return this.clientLoad.ready
 
       assertDomain(domain)
-      return this.loadKryptonClient({ domain, publicKey, formToken })
+      return this.loadKryptonClient({ domain, publicKey, formToken, integrity })
     } catch (e) {
       return Promise.reject(e)
     }
@@ -162,41 +199,46 @@ class Glue {
     domain: string
     publicKey: string
     formToken: string | null
+    integrity?: string
   }): Promise<{ KR: KR }> {
-    const { domain, publicKey, formToken } = opts
-
-    if (!this.loading) {
-      this.loading = true
-
-      const script = getClientScriptElement(domain)
-
-      script.setAttribute('kr-public-key', publicKey)
-
-      if (formToken) script.setAttribute('kr-form-token', formToken)
-
-      const existingScript = document.querySelector(
-        `script[src="${script.src}"]`
-      )
-
-      if (!document.body) throw new Error('document.body is undefined')
-      if (!existingScript) document.body.appendChild(script)
-      this.loadedPublicKey = publicKey
+    const { domain, publicKey, formToken, integrity } = opts
+    const script = getClientScriptElement(domain, integrity)
+    const existingScript = document.querySelector(`script[src="${script.src}"]`)
+    const kryptonWindow = window as KryptonWindow
+    if (integrity && (existingScript || kryptonWindow.KR)) {
+      throw new Error('Cannot verify a pre-existing payment form SDK with SRI')
     }
 
-    const kryptonWindow = window as KryptonWindow
+    if (!document.body) throw new Error('document.body is undefined')
 
-    return new Promise(resolve => {
-      whenDefined(kryptonWindow, 'KR', () => {
-        const krypton = kryptonWindow.KR!
+    script.setAttribute('kr-public-key', publicKey)
+    if (formToken) script.setAttribute('kr-form-token', formToken)
 
-        whenDefined(krypton, 'ready', () => {
-          this.loadedPublicKey = publicKey
-          this.loaded = true
-          this.loading = false
-          resolve({ KR: krypton })
-        })
+    const loaded = existingScript ? Promise.resolve() : onceLoaded(script)
+    const ready = loaded
+      .then(
+        () =>
+          new Promise<{ KR: KR }>(resolve => {
+            whenDefined(kryptonWindow, 'KR', () => {
+              const krypton = kryptonWindow.KR!
+
+              whenDefined(krypton, 'ready', () => {
+                this.loadedPublicKey = publicKey
+                this.loaded = true
+                resolve({ KR: krypton })
+              })
+            })
+          })
+      )
+      .catch(error => {
+        this.clientLoad = undefined
+        script.remove()
+        throw error
       })
-    })
+
+    this.clientLoad = { origin: new URL(domain).origin, integrity, ready }
+    if (!existingScript) document.body.appendChild(script)
+    return ready
   }
 
   private getKrypton(

@@ -5,12 +5,12 @@ declare class Glue {
     private static instance;
     private configuration;
     private loaded;
-    private loading;
+    private clientLoad?;
     private loadedPublicKey;
     constructor();
     /**
-     * Set or update configuration used by subsequent glue calls. Omitted values remain unchanged;
-     * explicitly passing `null` clears a value.
+     * Load the payment form SDK and selected theme. Set `sri: true` and supply the
+     * asset hashes from the endpoint's `version.json` to verify these resources.
      *
      * @param opts - Configuration values to update.
      *
@@ -48,7 +48,7 @@ declare class Glue {
      * @returns A promise that resolves when both assets have loaded.
      *
      * @example
-     *    await KRGlue.loadTheme('material')
+     *    await KRGlue.loadTheme('neon')
      */
     private loadTheme;
     /**

@@ -37,7 +37,11 @@ export function createClientScript(src: string): HTMLScriptElement {
   return script
 }
 
-export function getThemeElements(domain: string, theme: KryptonTheme) {
+export function getThemeElements(
+  domain: string,
+  theme: KryptonTheme,
+  integrity?: { css: string; js: string }
+) {
   const css = new URL(
     `/static/js/krypton-client/V4.0/ext/${theme}-reset.min.css`,
     domain
@@ -49,48 +53,65 @@ export function getThemeElements(domain: string, theme: KryptonTheme) {
 
   const link = createStylesheetLink(css)
   const script = createThemeScript(js)
+  if (integrity) {
+    setIntegrity(link, integrity.css)
+    setIntegrity(script, integrity.js)
+  }
 
   return { link, script }
 }
 
-export function getClientScriptElement(domain: string) {
+export function getClientScriptElement(domain: string, integrity?: string) {
   const target = new URL(
     '/static/js/krypton-client/V4.0/stable/kr-payment-form.min.js',
     domain
   ).toString()
-  return createClientScript(target)
+  const script = createClientScript(target)
+  if (integrity) setIntegrity(script, integrity)
+  return script
 }
 
-function forceAppendLink(element: HTMLLinkElement) {
-  const current = document.querySelector(`link#${element.id}`)
-
-  if (current instanceof HTMLLinkElement) {
-    if (current.href === element.href) return // Same theme already included
-    // Different theme, remove it
-    document.head.removeChild(current)
-  }
-  document.head.appendChild(element)
-}
-
-function forceAppendScript(element: HTMLScriptElement) {
-  const current = document.querySelector(`script#${element.id}`)
-
-  if (current instanceof HTMLScriptElement) {
-    if (current.src === element.src) return // Same script already included
-    // Different script, remove it
-    document.head.removeChild(current)
-  }
-  document.head.appendChild(element)
-}
-
-export function forceAppendElement(
-  element: HTMLLinkElement | HTMLScriptElement
+function setIntegrity(
+  element: HTMLLinkElement | HTMLScriptElement,
+  hash: string
 ) {
-  if (element instanceof HTMLLinkElement) {
-    forceAppendLink(element)
-  } else if (element instanceof HTMLScriptElement) {
-    forceAppendScript(element)
+  element.integrity = hash
+  element.crossOrigin = 'anonymous'
+}
+
+function assetUrl(element: HTMLLinkElement | HTMLScriptElement): string {
+  return element instanceof HTMLLinkElement ? element.href : element.src
+}
+
+const themeLoads = new WeakMap<
+  Element,
+  { integrity: string; ready: Promise<void> }
+>()
+
+export function loadThemeElement(
+  element: HTMLLinkElement | HTMLScriptElement
+): Promise<void> {
+  const tag = element instanceof HTMLLinkElement ? 'link' : 'script'
+  const current = document.querySelector<HTMLLinkElement | HTMLScriptElement>(
+    `${tag}#${element.id}`
+  )
+
+  if (current) {
+    if (assetUrl(current) === assetUrl(element)) {
+      const loaded = themeLoads.get(current)
+      if (!element.integrity) return loaded?.ready ?? Promise.resolve()
+      if (loaded?.integrity === element.integrity) return loaded.ready
+    }
+    current.remove()
   }
+
+  const loading = onceLoaded(element).catch(error => {
+    element.remove()
+    throw error
+  })
+  themeLoads.set(element, { integrity: element.integrity, ready: loading })
+  document.head.appendChild(element)
+  return loading
 }
 
 export function onceLoaded(
@@ -98,6 +119,7 @@ export function onceLoaded(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     element.onload = () => resolve()
-    element.onerror = () => reject()
+    element.onerror = () =>
+      reject(new Error(`Could not load asset: ${assetUrl(element)}`))
   })
 }

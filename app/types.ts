@@ -9,6 +9,15 @@ export type KryptonWindow = Window & {
 
 export type KryptonTheme = 'classic' | 'neon'
 
+export type KryptonIntegrity = Partial<
+  Record<
+    | 'kr-payment-form.min.js'
+    | `${KryptonTheme}-reset.min.css`
+    | `${KryptonTheme}.js`,
+    string
+  >
+>
+
 export interface KryptonGlueConfiguration {
   domain: string | null
   publicKey: string | null
@@ -20,6 +29,8 @@ export interface KryptonGlueLoadParameter {
   publicKey: string
   formToken?: string
   theme?: KryptonTheme | null
+  sri?: boolean
+  integrity?: KryptonIntegrity
 }
 
 export type KryptonGlueConfigureParameter = Pick<
@@ -27,7 +38,4 @@ export type KryptonGlueConfigureParameter = Pick<
   'domain' | 'publicKey' | 'formToken'
 >
 
-export type KryptonGlueLoadLibraryParameter = Pick<
-  KryptonGlueLoadParameter,
-  'formToken'
->
+export type KryptonGlueLoadLibraryParameter = Partial<KryptonGlueConfiguration>

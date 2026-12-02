@@ -199,6 +199,69 @@ await KR.setFormConfig({ formToken: 'FORM-TOKEN' })
 | `publicKey` | `string`                      | Yes      | None                                                                                  |
 | `formToken` | `string`                      | No       | `undefined` (retains the configured token; on first load, the SDK demo token is used) |
 | `theme`     | `'classic' \| 'neon' \| null` | No       | `'neon'` (`null` skips automatic theme loading)                                       |
+| `sri`       | `boolean`                     | No       | `false` (set to `true` to enable Subresource Integrity)                               |
+| `integrity` | Object mapping asset filenames to SRI hash strings | When `sri` is `true` | `undefined` |
+
+#### Subresource Integrity (SRI)
+
+With `sri: true`, the browser verifies the payment form SDK and the selected theme's CSS and
+JavaScript against the supplied hashes. Fetch `/static/js/krypton-client/V4.0/version.json` from
+your payment endpoint **on your server** and pass its `integrity` object to the browser. Glue
+does not fetch the manifest. Use hashes from the same endpoint as `domain`, keep them up to date
+with asset releases, and check that your endpoint publishes hashes for every asset you load.
+Do not retry failed loads with SRI disabled.
+
+The [Node.js server example](examples/server/README.md#subresource-integrity-sri)
+provides a runnable endpoint for retrieving the hashes.
+
+| Assets loaded | Required `integrity` keys |
+| --- | --- |
+| Payment SDK (always) | `kr-payment-form.min.js` |
+| Neon theme (default) | `neon-reset.min.css`, `neon.js` |
+| Classic theme | `classic-reset.min.css`, `classic.js` |
+| No theme (`theme: null`) | None beyond the payment SDK |
+
+For example, fetch the manifest on your backend and include `integrity` in the configuration
+your server sends to the payment page:
+
+```javascript
+// Backend: domain is your configured payment endpoint.
+const manifestUrl = new URL('/static/js/krypton-client/V4.0/version.json', domain)
+const response = await fetch(manifestUrl)
+if (!response.ok) throw new Error(`Could not load asset manifest: ${response.status}`)
+const { integrity } = await response.json()
+```
+
+```javascript
+// Browser: paymentConfig is supplied by your backend.
+import KRGlue from '@lyracom/embedded-form-glue'
+
+const { domain, publicKey, integrity } = paymentConfig
+const { KR } = await KRGlue.load({
+  domain,
+  publicKey,
+  theme: 'classic',
+  sri: true,
+  integrity
+})
+```
+
+If you are not loading a theme, only the SDK digest is required:
+
+```javascript
+const { KR } = await KRGlue.load({
+  domain,
+  publicKey,
+  theme: null,
+  sri: true,
+  integrity: { 'kr-payment-form.min.js': integrity['kr-payment-form.min.js'] }
+})
+```
+
+Use SRI from the first SDK load on a page; it cannot verify a script that has already executed
+without matching integrity metadata. The asset endpoint must allow anonymous cross-origin
+requests. `load` rejects if a required hash is missing or malformed, or if the browser blocks
+an asset because it fails verification.
 
 ## KR object
 
